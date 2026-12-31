@@ -24,5 +24,6 @@ hs_err_pid*
 /.apt_generated/
 /.apt_generated_tests/
 /Users/
+/buildSrc/build/
 
 !/gradle/wrapper/gradle-wrapper.jar

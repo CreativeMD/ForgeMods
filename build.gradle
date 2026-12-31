@@ -122,51 +122,82 @@ gradle.afterProject { project ->
             }
         }
         
+        def currentModId = project.mod_id
+        def currentModName = project.mod_name
+        def currentModVersion = project.mod_version
+        def currentModDisplayUrl = project.mod_display_url
+        def currentModAuthors = project.mod_authors
+        def currentModDescription = project.mod_description
+        def currentLoaderVersionRange = project.loader_version_range
+        def currentGithubProject = project.github_project
+        def currentModLicense = project.mod_license
+        def currentForgeVersionRange = project.forge_version_range
+        def currentMinecraftVersionRange = project.minecraft_version_range
+        
+        def currentResourcePackFormat = project.resource_pack_format
+        def currentDataPackFormat = project.data_pack_format
+    
+        def hasModProperties = project.hasProperty("modProperties") && project.modProperties != "[]" && project.modProperties != ""
+        def currentModProperties = hasModProperties ? project.modProperties : []
+    
+        def hasModDependencies = project.hasProperty("modDependencies")
+        def currentModDependencies = hasModDependencies ? project.modDependencies : null
+    
+        def hasModMixins = project.hasProperty("modMixins") && project.modMixins instanceof List && !project.modMixins.isEmpty()
+        def currentModMixins = hasModMixins ? project.modMixins : null
+        
         project.tasks.getByName("processResources") {
             outputs.upToDateWhen { false }
             filesMatching('pack.mcmeta') {
-                processJsonFile([description: project.mod_name + " resources", pack_format: resource_pack_format,
-                "forge:resource_pack_format": resource_pack_format, "forge:data_pack_format": data_pack_format], getFile())
+                ResourceHelper.processJsonFile([
+                    description: currentModName + " resources", 
+                    pack_format: currentResourcePackFormat, 
+                    "forge:resource_pack_format": currentResourcePackFormat, 
+                    "forge:data_pack_format": currentDataPackFormat
+                ], getFile())
             }
             filesMatching('META-INF/neoforge.mods.toml') {
                 def lines = [
                     'modLoader="javafml"',
-                    'loaderVersion="' + loader_version_range + '"',
-                    'issueTrackerURL="https://github.com/' + project.github_project + '/issues"',
-                    'license="' + mod_license + '"',
+                    'loaderVersion="' + currentLoaderVersionRange + '"',
+                    'issueTrackerURL="https://github.com/' + currentGithubProject + '/issues"',
+                    'license="' + currentModLicense + '"',
                     '',
                     '[[mods]]',
-                    '    modId="' + project.mod_id + '"',
-                    '    logoFile="' + project.mod_id + '.png"',
-                    '    version="' + project.mod_version + '"',
-                    '    displayName="' + project.mod_name + '"',
-                    '    displayURL="' + project.mod_display_url + '"',
-                    '    authors="' + project.mod_authors + '"',
+                    '    modId="' + currentModId + '"',
+                    '    version="' + currentModVersion + '"',
+                    '    displayName="' + currentModName + '"',
+                    '    displayURL="' + currentModDisplayUrl + '"',
+                    '    authors="' + currentModAuthors + '"',
                     "    description='''" + project.mod_description + "'''",
+                    '    logoFile="' + currentModId + '.png"',
                 ]
-                if (project.hasProperty("modProperties") && project.modProperties != "[]")
-                    lines.addAll(project.modProperties);
+                
+                if (hasModProperties) {
+                    lines.addAll(currentModProperties)
+                }
+                
                 lines.addAll([
                     '',
-                    '[[dependencies.' + project.mod_id + ']]',
+                    '[[dependencies.' + currentModId + ']]',
                     '    modId="neoforge"',
                     '    type="required"',
-                    '    versionRange="' + project.forge_version_range + '"',
+                    '    versionRange="' + currentForgeVersionRange + '"',
                     '    ordering="NONE"',
                     '    side="BOTH"',
                     '',
-                    '[[dependencies.' + project.mod_id + ']]',
+                    '[[dependencies.' + currentModId + ']]',
                     '    modId="minecraft"',
                     '    type="required"',
-                    '    versionRange="' + project.minecraft_version_range + '"',
+                    '    versionRange="' + currentMinecraftVersionRange + '"',
                     '    ordering="NONE"',
                     '    side="BOTH"',
                     '',
                 ]);
-                if (project.hasProperty("modDependencies")) {
-                    project.modDependencies.each {
+                if (hasModDependencies && currentModDependencies != null) {
+                    currentModDependencies.each {
                         dependency -> {
-                            lines.add('[[dependencies.' + project.mod_id + ']]');
+                            lines.add('[[dependencies.' + currentModId + ']]');
                             dependency.each {
                                 entry -> {
                                     if(entry.value instanceof Boolean || entry.value instanceof Number) {
@@ -180,17 +211,15 @@ gradle.afterProject { project ->
                         }
                     }                    
                 }
-                if (project.hasProperty("modMixins") && project.modMixins instanceof List && !project.modMixins.isEmpty()) {
-                    project.modMixins.each {
-                        config -> {
-                            lines.add('[[mixins]]');
-                            lines.add('   config="' + config + '"')
-                            lines.add('');  
-                        }
-                    }				
+                if (hasModMixins && currentModMixins != null) {
+                    currentModMixins.each { config ->
+                        lines.add('[[mixins]]')
+                        lines.add('   config="' + config + '"')
+                        lines.add('')  
+                    }               
                 }
-				
-                BufferedWriter writer = new BufferedWriter(new FileWriter(file));
+                        
+                BufferedWriter writer = new BufferedWriter(new FileWriter(getFile()))
                 lines.each {
                     line -> {
                         writer.write(line)
@@ -333,28 +362,4 @@ String getChangelogText(project) {
     }
     
     return result
-}
-
-void processJsonFile(properties, file) {
-    String fileContents = file.text.replaceAll(/\$\{[^}]*\}/, "0")
-    def input = new JsonSlurper().parseText(fileContents)
-    processJson(properties, input)
-    BufferedWriter writer = new BufferedWriter(new FileWriter(file));
-    writer.write(JsonOutput.prettyPrint(JsonOutput.toJson(input)).replace("\n", "\r\n"));
-    writer.close();
-}
-
-void processJson(properties, object) {
-    object.each {
-        entry -> {
-            if(entry.value instanceof Map) {
-                processJson(properties, entry.value)
-            } else if(properties.keySet().contains(entry.key)) {
-                entry.value = properties.get(entry.key)
-                if(entry.value.isNumber()) {
-                    entry.value = entry.value.toInteger()
-                }
-            }
-        }
-    }
 }
